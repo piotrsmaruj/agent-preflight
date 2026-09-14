@@ -25,6 +25,41 @@ struct AppViewModelTests {
     #expect(!model.recommendation.title.isEmpty)
   }
 
+  @Test("every opening of the panel refreshes and marks the panel visible")
+  func everyOpeningRefreshesAndMarksPanelVisible() async throws {
+    let useCase = RefreshUseCaseStub(result: try completeResult())
+    let model = AppViewModel(
+      refreshUseCase: useCase,
+      clock: FixedPresentationClock(now: referenceDate)
+    )
+
+    await model.panelVisibilityChanged(isVisible: true)
+    let isVisibleAfterFirstOpening = model.isPanelVisible
+    await model.panelVisibilityChanged(isVisible: false)
+    await model.panelVisibilityChanged(isVisible: true)
+
+    #expect(isVisibleAfterFirstOpening)
+    #expect(model.isPanelVisible)
+    let refreshCalls = await useCase.refreshCalls
+    #expect(refreshCalls == 2)
+  }
+
+  @Test("closing the panel marks it hidden without refreshing")
+  func closingPanelMarksItHiddenWithoutRefreshing() async throws {
+    let useCase = RefreshUseCaseStub(result: try completeResult())
+    let model = AppViewModel(
+      refreshUseCase: useCase,
+      clock: FixedPresentationClock(now: referenceDate)
+    )
+
+    await model.panelVisibilityChanged(isVisible: true)
+    await model.panelVisibilityChanged(isVisible: false)
+
+    #expect(!model.isPanelVisible)
+    let refreshCalls = await useCase.refreshCalls
+    #expect(refreshCalls == 1)
+  }
+
   @Test("a quota row carries textual and accessible state")
   func quotaRowHasTextualAndAccessibleState() async throws {
     let model = AppViewModel(

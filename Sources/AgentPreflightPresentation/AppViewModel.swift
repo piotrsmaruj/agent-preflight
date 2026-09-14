@@ -16,6 +16,7 @@ public final class AppViewModel: ObservableObject {
   @Published public private(set) var providerCards: [ProviderCardModel]
   @Published public private(set) var recommendation: RecommendationModel
   @Published public private(set) var isRefreshing = false
+  @Published public private(set) var isPanelVisible = false
   @Published public private(set) var lastRefreshText = "Not refreshed"
 
   private let refreshUseCase: any RefreshQuotaUseCaseProtocol
@@ -51,6 +52,14 @@ public final class AppViewModel: ObservableObject {
       detail: "Waiting for fresh quota data.",
       tone: .unavailable
     )
+  }
+
+  /// The menu bar panel outlives its closings, so its visibility — not the view's lifetime — is
+  /// what refreshes quota on every opening and tells the view when to keep the clock ticking.
+  public func panelVisibilityChanged(isVisible: Bool) async {
+    isPanelVisible = isVisible
+    guard isVisible else { return }
+    await panelOpened()
   }
 
   public func panelOpened() async {

@@ -25,8 +25,13 @@ public struct MenuBarContentView: View {
     }
     .padding(14)
     .frame(width: 360)
-    .onAppear { Task { await model.panelOpened() } }
-    .task { await tickClockUntilCancelled() }
+    .onPanelVisibilityChange { isVisible in
+      Task { await model.panelVisibilityChanged(isVisible: isVisible) }
+    }
+    .task(id: model.isPanelVisible) {
+      guard model.isPanelVisible else { return }
+      await tickClockUntilCancelled()
+    }
   }
 
   private var header: some View {
@@ -58,8 +63,9 @@ public struct MenuBarContentView: View {
     .font(.caption)
   }
 
-  /// Re-renders relative times without refetching. A cancelled sleep ends the loop, so closing the
-  /// panel stops the timer instead of leaving a task behind.
+  /// Re-renders relative times without refetching while the panel is visible. Closing the panel
+  /// changes the task's id, which cancels the sleep and ends the loop; the next opening starts it
+  /// again.
   private func tickClockUntilCancelled() async {
     while !Task.isCancelled {
       do {

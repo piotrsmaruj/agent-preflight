@@ -137,6 +137,8 @@ The `-plugin-path` argument points at the Swift Testing macro plugin. Without it
 
 Append `--filter '<SuiteName|testName>'` for a focused run. The same fallback flags apply to `swift build -c release` if it reports a sandbox or module-cache permission error.
 
+The Command Line Tools also lack the SwiftUI macro plugin, so SwiftUI property wrappers implemented as macros — `@State` among them — fail even under a plain `swift build`, with `external macro implementation type 'SwiftUIMacros.StateMacro' could not be found`. No flag fixes this, which is why the views here keep their state in `ObservableObject` view models (`@StateObject`, `@ObservedObject`, `@Published`) instead.
+
 ## License
 
 MIT

@@ -42,7 +42,8 @@ struct AppDependencies {
       diagnostics: OSDiagnosticsSink(),
       configuration: configuration
     )
-    let appViewModel = AppViewModel(refreshUseCase: useCase, clock: clock)
+    let appViewModel = AppViewModel(
+      refreshUseCase: useCase, clock: clock, configuration: configuration)
     return Self(
       appViewModel: appViewModel,
       settingsViewModel: SettingsViewModel(

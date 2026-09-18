@@ -3,24 +3,39 @@ import SwiftUI
 /// One provider panel rendered from an immutable model; it reads no infrastructure of its own.
 public struct ProviderCardView: View {
   private let model: ProviderCardModel
+  private let onRefresh: () -> Void
 
-  public init(model: ProviderCardModel) { self.model = model }
+  public init(model: ProviderCardModel, onRefresh: @escaping () -> Void) {
+    self.model = model
+    self.onRefresh = onRefresh
+  }
 
   public var body: some View {
     VStack(alignment: .leading, spacing: 9) {
       HStack {
         Text(model.title).font(.subheadline.weight(.semibold))
         Spacer()
-        Text(model.freshnessText)
+        Text(model.isRefreshing ? "Refreshing…" : model.freshnessText)
           .font(.caption)
           .foregroundStyle(.secondary)
+        if model.isRefreshing { ProgressView().controlSize(.mini) }
+        Button(action: onRefresh) { Image(systemName: "arrow.clockwise") }
+          .buttonStyle(.borderless)
+          .disabled(!model.canRefresh)
+          .accessibilityLabel("Refresh \(model.title) quota")
       }
       if model.rows.isEmpty {
-        Label("Quota windows unavailable", systemImage: "questionmark.circle")
-          .font(.caption)
-          .foregroundStyle(.secondary)
+        Label(
+          model.isRefreshing ? "Fetching quota…" : "Quota windows unavailable",
+          systemImage: "questionmark.circle"
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
       } else {
         ForEach(model.rows) { QuotaRowView(model: $0) }
+      }
+      if !model.isRefreshing, let availability = model.refreshAvailabilityText {
+        Text(availability).font(.caption2).foregroundStyle(.secondary)
       }
       if let recovery = model.recoveryText {
         Label(recovery, systemImage: "exclamationmark.triangle")

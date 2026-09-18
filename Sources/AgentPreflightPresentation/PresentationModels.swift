@@ -42,19 +42,28 @@ public struct ProviderCardModel: Identifiable, Equatable, Sendable {
   public let freshnessText: String
   public let rows: [QuotaRowModel]
   public let recoveryText: String?
+  public let isRefreshing: Bool
+  public let canRefresh: Bool
+  public let refreshAvailabilityText: String?
 
   public init(
     provider: ProviderIdentifier,
     title: String,
     freshnessText: String,
     rows: [QuotaRowModel],
-    recoveryText: String?
+    recoveryText: String?,
+    isRefreshing: Bool = false,
+    canRefresh: Bool = true,
+    refreshAvailabilityText: String? = nil
   ) {
     self.provider = provider
     self.title = title
     self.freshnessText = freshnessText
     self.rows = rows
     self.recoveryText = recoveryText
+    self.isRefreshing = isRefreshing
+    self.canRefresh = canRefresh
+    self.refreshAvailabilityText = refreshAvailabilityText
   }
 }
 

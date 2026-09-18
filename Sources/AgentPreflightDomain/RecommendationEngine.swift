@@ -46,11 +46,14 @@ public struct RecommendationEngine: Sendable {
       failure(provider, window: short, required: required.short, resetsAt: shortReset),
       failure(provider, window: weekly, required: required.weekly, resetsAt: weeklyReset),
     ].compactMap { $0 }
-    let margin = min(
-      short.remaining.value / required.short,
-      weekly.remaining.value / required.weekly
+    let shortIsLimiting =
+      short.remaining.value / required.short <= weekly.remaining.value / required.weekly
+    let summary = ProviderAssessment(
+      provider: provider,
+      limitingWindow: shortIsLimiting ? short : weekly,
+      requiredRemaining: shortIsLimiting ? required.short : required.weekly
     )
-    return Assessment(provider: provider, margin: margin, failures: failures)
+    return Assessment(summary: summary, failures: failures)
   }
 
   /// Returns the weekly window the task must fit into: the more constraining of the all-models
@@ -86,40 +89,31 @@ public struct RecommendationEngine: Sendable {
   }
 
   private func decide(_ first: Assessment, _ second: Assessment) -> Recommendation {
-    if first.isSafe != second.isSafe {
-      let winner = first.isSafe ? first.provider : second.provider
-      return Recommendation(
-        decision: .provider(winner),
-        reason: .onlySafe(winner),
-        failures: [],
-        nearestRelevantReset: nil
-      )
-    }
-    guard first.isSafe else { return noSafeChoice(first.failures + second.failures) }
-    guard abs(first.margin - second.margin) >= policy.neutralTolerance else {
-      return Recommendation(
-        decision: .neutral,
-        reason: .marginsWithinTolerance,
-        failures: [],
-        nearestRelevantReset: nil
-      )
-    }
-    let winner = first.margin > second.margin ? first.provider : second.provider
+    let outcome = select(first, second)
+    let failures = outcome.decision == .noSafeChoice ? first.failures + second.failures : []
     return Recommendation(
-      decision: .provider(winner),
-      reason: .largerMargin(winner),
-      failures: [],
-      nearestRelevantReset: nil
+      decision: outcome.decision,
+      reason: outcome.reason,
+      failures: failures,
+      nearestRelevantReset: failures.map(\.resetsAt).min(),
+      assessments: [first.summary, second.summary]
     )
   }
 
-  private func noSafeChoice(_ failures: [ConstraintFailure]) -> Recommendation {
-    Recommendation(
-      decision: .noSafeChoice,
-      reason: .insufficientQuota,
-      failures: failures,
-      nearestRelevantReset: failures.map(\.resetsAt).min()
-    )
+  private func select(_ first: Assessment, _ second: Assessment)
+    -> (decision: RecommendationDecision, reason: RecommendationReason)
+  {
+    if first.isSafe != second.isSafe {
+      let winner = first.isSafe ? first.provider : second.provider
+      return (.provider(winner), .onlySafe(winner))
+    }
+    guard first.isSafe else { return (.noSafeChoice, .insufficientQuota) }
+    if first.margin == second.margin || abs(first.margin - second.margin) < policy.neutralTolerance
+    {
+      return (.neutral, .marginsWithinTolerance)
+    }
+    let winner = first.margin > second.margin ? first.provider : second.provider
+    return (.provider(winner), .largerMargin(winner))
   }
 
   private func unavailable() -> Recommendation {
@@ -132,10 +126,11 @@ public struct RecommendationEngine: Sendable {
   }
 
   private struct Assessment {
-    let provider: ProviderIdentifier
-    let margin: Double
+    let summary: ProviderAssessment
     let failures: [ConstraintFailure]
 
+    var provider: ProviderIdentifier { summary.provider }
+    var margin: Double { summary.margin }
     var isSafe: Bool { failures.isEmpty }
   }
 }

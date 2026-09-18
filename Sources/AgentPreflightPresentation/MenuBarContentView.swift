@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The popover: limits first, then the task size, then the recommendation derived from them.
 public struct MenuBarContentView: View {
-  private static let clockTickSeconds = 60
+  private static let clockTickSeconds = 1
 
   @ObservedObject private var model: AppViewModel
 
@@ -12,7 +12,11 @@ public struct MenuBarContentView: View {
   public var body: some View {
     VStack(spacing: 12) {
       header
-      ForEach(model.providerCards) { ProviderCardView(model: $0) }
+      ForEach(model.providerCards) { card in
+        ProviderCardView(model: card) {
+          Task { await model.refresh(provider: card.provider) }
+        }
+      }
       Picker("Task size", selection: $model.selectedTaskSize) {
         Text("S").tag(TaskSize.small)
         Text("M").tag(TaskSize.medium)
@@ -49,7 +53,7 @@ public struct MenuBarContentView: View {
         Image(systemName: "arrow.clockwise")
       }
       .buttonStyle(.borderless)
-      .disabled(model.isRefreshing)
+      .disabled(!model.canRefreshAnyProvider)
       .accessibilityLabel("Refresh quota")
     }
   }

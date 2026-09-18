@@ -102,10 +102,15 @@ struct RefreshQuotaUseCaseTests {
   }
 
   @Test("cache failures emit only typed diagnostics")
-  func cacheFailuresEmitOnlyTypedDiagnostics() async {
+  func cacheFailuresEmitOnlyTypedDiagnostics() async throws {
     let diagnostics = DiagnosticsSpy()
     let useCase = RefreshQuotaUseCase(
-      providers: [],
+      providers: [
+        ProviderStub(
+          identifier: .codex,
+          result: .success(try snapshot(.codex, at: Date(timeIntervalSince1970: 1_788_505_200)))
+        )
+      ],
       cache: FailingCache(),
       clock: MutableClock(now: Date(timeIntervalSince1970: 1_788_505_200)),
       diagnostics: diagnostics,
@@ -217,4 +222,92 @@ private actor DiagnosticsSpy: DiagnosticsSink {
   private(set) var events: [DiagnosticEvent] = []
 
   func record(_ event: DiagnosticEvent) async { events.append(event) }
+}
+
+extension RefreshQuotaUseCaseTests {
+  @Test("refreshing one provider leaves the other's cooldown untouched")
+  func singleProviderRefreshHasIndependentCooldown() async throws {
+    let clock = MutableClock(now: Date(timeIntervalSince1970: 1_788_505_200))
+    let codex = ProviderStub(
+      identifier: .codex, result: .success(try snapshot(.codex, at: clock.now())))
+    let claude = ProviderStub(
+      identifier: .claudeCode, result: .success(try snapshot(.claudeCode, at: clock.now())))
+    let useCase = RefreshQuotaUseCase(
+      providers: [codex, claude], cache: MemoryCache(), clock: clock,
+      diagnostics: DiagnosticsSpy(), configuration: .live
+    )
+    let first = await useCase.refresh(provider: .codex)
+    #expect(await claude.callCount == 0)
+    clock.advance(by: 10)
+    let second = await useCase.refresh(provider: .claudeCode)
+    #expect(second.snapshot?.provider == .claudeCode)
+    #expect(first.nextRefreshAt == clock.now().addingTimeInterval(20))
+    #expect(second.nextRefreshAt == clock.now().addingTimeInterval(30))
+    _ = await useCase.refresh(provider: .codex)
+    #expect(await codex.callCount == 1)
+    clock.advance(by: 20)
+    _ = await useCase.refresh(provider: .codex)
+    _ = await useCase.refresh(provider: .claudeCode)
+    #expect(await codex.callCount == 2)
+    #expect(await claude.callCount == 1)
+  }
+
+  @Test("concurrent callers share one pending provider request and its result")
+  func concurrentCallersSharePendingRequest() async throws {
+    let clock = MutableClock(now: Date(timeIntervalSince1970: 1_788_505_200))
+    let provider = ProviderStub(
+      identifier: .codex, result: .success(try snapshot(.codex, at: clock.now())))
+    let useCase = RefreshQuotaUseCase(
+      providers: [provider], cache: MemoryCache(), clock: clock,
+      diagnostics: DiagnosticsSpy(), configuration: .live
+    )
+    let statuses = await withTaskGroup(of: ProviderStatus.self) { group in
+      for _ in 0..<10 { group.addTask { await useCase.refresh(provider: .codex) } }
+      var results: [ProviderStatus] = []
+      for await result in group { results.append(result) }
+      return results
+    }
+    #expect(statuses.allSatisfy { $0.snapshot?.provider == .codex })
+    #expect(await provider.callCount == 1)
+  }
+
+  @Test("rate limiting delays only the affected provider until the advertised retry time")
+  func retryTimeIsRespectedPerProvider() async throws {
+    let clock = MutableClock(now: Date(timeIntervalSince1970: 1_788_505_200))
+    let retryAt = clock.now().addingTimeInterval(120)
+    let claude = ProviderStub(
+      identifier: .claudeCode, result: .failure(.rateLimited(retryAfter: retryAt)))
+    let codex = ProviderStub(
+      identifier: .codex, result: .success(try snapshot(.codex, at: clock.now())))
+    let useCase = RefreshQuotaUseCase(
+      providers: [codex, claude], cache: MemoryCache(), clock: clock,
+      diagnostics: DiagnosticsSpy(), configuration: .live
+    )
+    let limited = await useCase.refresh(provider: .claudeCode)
+    #expect(limited.nextRefreshAt == retryAt)
+    clock.advance(by: 31)
+    _ = await useCase.refresh(provider: .claudeCode)
+    let healthy = await useCase.refresh(provider: .codex)
+    #expect(healthy.snapshot?.provider == .codex)
+    #expect(await claude.callCount == 1)
+    clock.advance(by: 89)
+    _ = await useCase.refresh(provider: .claudeCode)
+    #expect(await claude.callCount == 2)
+  }
+
+  @Test("concurrent successful refreshes preserve both snapshots in cache")
+  func concurrentRefreshesPreserveBothCachedSnapshots() async throws {
+    let clock = MutableClock(now: Date(timeIntervalSince1970: 1_788_505_200))
+    let cache = MemoryCache()
+    let providers = try ProviderIdentifier.allCases.map {
+      ProviderStub(identifier: $0, result: .success(try snapshot($0, at: clock.now())))
+    }
+    let useCase = RefreshQuotaUseCase(
+      providers: providers, cache: cache, clock: clock,
+      diagnostics: DiagnosticsSpy(), configuration: .live
+    )
+    _ = await useCase.refresh()
+    let persisted = try await cache.load()
+    #expect(Set(persisted.keys) == [.codex, .claudeCode])
+  }
 }

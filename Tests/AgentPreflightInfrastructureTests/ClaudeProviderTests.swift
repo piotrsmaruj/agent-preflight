@@ -684,12 +684,13 @@ private actor HTTPClientSpy: HTTPClient {
   init(
     statusCode: Int,
     data: Data,
-    finalURL: URL = ClaudeProviderConfiguration.live.usageURL
+    finalURL: URL = ClaudeProviderConfiguration.live.usageURL,
+    headers: [String: String] = [:]
   ) {
     self.response = HTTPResponse(
       data: data,
       statusCode: statusCode,
-      headers: [:],
+      headers: headers,
       finalURL: finalURL
     )
   }
@@ -738,5 +739,31 @@ private struct FixedHTTPClient: HTTPClient {
     redirectPolicy: SameHostRedirectPolicy
   ) async throws -> HTTPResponse {
     response
+  }
+}
+
+extension ClaudeProviderTests {
+  @Test(
+    "429 preserves Retry-After seconds and HTTP dates",
+    arguments: ["120", "Tue, 01 Jan 2030 00:00:00 GMT"])
+  func rateLimitPreservesRetryAfter(header: String) async throws {
+    let expected =
+      header == "120"
+      ? Date(timeIntervalSince1970: 1_788_505_320)
+      : Date(timeIntervalSince1970: 1_893_456_000)
+    let transport = HTTPClientSpy(statusCode: 429, data: Data(), headers: ["rEtRy-AfTeR": header])
+    await #expect(throws: ProviderFailure.rateLimited(retryAfter: expected)) {
+      try await makeProvider(httpClient: transport).fetchSnapshot()
+    }
+  }
+
+  @Test(
+    "invalid Retry-After retains the normal cooldown",
+    arguments: ["-1", "NaN", "Infinity", "1e309", "not-a-date"])
+  func invalidRetryAfterUsesDefaultCooldown(header: String) async throws {
+    let transport = HTTPClientSpy(statusCode: 429, data: Data(), headers: ["Retry-After": header])
+    await #expect(throws: ProviderFailure.rateLimited(retryAfter: nil)) {
+      try await makeProvider(httpClient: transport).fetchSnapshot()
+    }
   }
 }

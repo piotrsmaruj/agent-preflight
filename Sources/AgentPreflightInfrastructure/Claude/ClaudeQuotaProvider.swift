@@ -79,11 +79,28 @@ public struct ClaudeQuotaProvider: QuotaProvider {
     case 401, 403:
       throw ProviderFailure.unauthorized
     case 429:
-      throw ProviderFailure.rateLimited(retryAfter: nil)
+      throw ProviderFailure.rateLimited(retryAfter: retryAfter(response.headers))
     case 500...599:
       throw ProviderFailure.networkUnavailable
     default:
       throw ProviderFailure.unsupportedPayload
     }
+  }
+
+  /// Accepts the standard delay-seconds and HTTP-date forms; malformed headers use the cooldown.
+  private func retryAfter(_ headers: [String: String]) -> Date? {
+    guard let raw = headers.first(where: { $0.key.lowercased() == "retry-after" })?.value else {
+      return nil
+    }
+    let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !value.isEmpty, value.allSatisfy({ $0.isASCII && $0.isNumber }), let seconds = Int(value) {
+      return clock.now().addingTimeInterval(TimeInterval(seconds))
+    }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(secondsFromGMT: 0)
+    formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+    formatter.isLenient = false
+    return formatter.date(from: value)
   }
 }

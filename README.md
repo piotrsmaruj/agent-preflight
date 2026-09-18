@@ -6,7 +6,8 @@ Choose the safer subscription-backed coding agent before starting a task.
 
 - Shows remaining — or used — short-window and weekly quota for Codex and Claude Code.
 - Shows Claude's model-scoped week (`Weekly · Fable`) next to the all-models week whenever the usage endpoint reports one.
-- Recommends the safer option for an S, M, or L task using reserves you can edit.
+- Recommends the safer option for an S, M, or L task using reserves you can edit, with the limiting remaining and required percentages.
+- Refreshes provider cards independently, with a refresh action and cooldown countdown on each card.
 - Follows the macOS theme, or stays light or dark whatever macOS does.
 - Runs locally with no backend, analytics, account, or background polling.
 
@@ -28,7 +29,7 @@ open "dist/Agent Preflight.app"
 If `swift test` fails to find the testing framework, see
 [Building with Command Line Tools only](#building-with-command-line-tools-only).
 
-Agent Preflight appears only in the menu bar. Open its panel to request fresh quota. The first Claude refresh can show a macOS Keychain prompt for the existing `Claude Code-credentials` item.
+Agent Preflight appears only in the menu bar. Open its panel to request fresh quota. Each card updates as soon as its provider finishes, even while the other is waiting for Keychain access or a network response. The header refresh action requests all currently eligible providers; a card's refresh action requests only that provider. The first Claude refresh can show a macOS Keychain prompt for the existing `Claude Code-credentials` item.
 
 ## First run
 
@@ -71,9 +72,17 @@ The default reserves, and what **Restore defaults** writes:
 | M | 35% | 10% |
 | L | 60% | 20% |
 
-For each provider the app takes the lower of `short remaining / required short` and `weekly remaining / required weekly`. When Claude reports a model-scoped week, the weekly ratio uses whichever of the two weekly windows has less quota left, and an explanation names that model. One safe provider wins. When both are safe, the larger minimum margin wins; a difference below the neutral tolerance (`0.10` by default) is neutral. Missing, stale, or expired data disables comparison. “Safer choice” is a conservative quota comparison, not a guarantee that a task will finish.
+For each provider the app takes the lower of `short remaining / required short` and `weekly remaining / required weekly`. When Claude reports a model-scoped week, the weekly ratio uses whichever of the two weekly windows has less quota left, and an explanation names that model. One safe provider wins. When both are safe, the larger minimum margin wins; a difference below the neutral tolerance (`0.10` by default) is neutral. Exactly equal margins are always neutral, including when the tolerance is zero. The explanation shows each provider's limiting window, its remaining percentage, and the required reserve for the selected task size; these values always describe remaining quota, including in Used display mode. Missing, stale, or expired data disables comparison. “Safer choice” is a conservative quota comparison, not a guarantee that a task will finish.
 
 Editing the reserves changes only which provider the app calls safer; it cannot change what a provider actually meters. A reserve of zero is rejected because it would make every provider infinitely safe and silently disable the comparison.
+
+## Refresh behavior
+
+Each provider has its own 30-second cooldown. Repeated requests for an in-flight provider share that request, including when a Keychain prompt stays open longer than the cooldown. The other card can still finish and be refreshed independently. A cooldown countdown explains when its refresh action becomes available.
+
+While the panel is visible, local clock ticks update countdowns and re-evaluate freshness. Data older than 15 minutes becomes **Stale** and is excluded from recommendations without making a network request. Passed reset timestamps still require fresh provider data; they never imply a full quota.
+
+Claude's `Retry-After` response header, when available, extends only Claude's cooldown. No automatic retries or background polling are performed.
 
 ## Tests
 

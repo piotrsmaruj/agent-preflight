@@ -15,19 +15,23 @@ public final class AppViewModel: ObservableObject {
   @Published public var taskSizePolicy: TaskSizePolicy { didSet { render() } }
   @Published public private(set) var providerCards: [ProviderCardModel]
   @Published public private(set) var recommendation: RecommendationModel
-  @Published public private(set) var isRefreshing = false
+  @Published public private(set) var refreshingProviders = Set<ProviderIdentifier>()
+  @Published public private(set) var canRefreshAnyProvider = true
+  public var isRefreshing: Bool { !refreshingProviders.isEmpty }
   @Published public private(set) var isPanelVisible = false
   @Published public private(set) var lastRefreshText = "Not refreshed"
 
   private let refreshUseCase: any RefreshQuotaUseCaseProtocol
   private let clock: any Clock
   private let formatter: PresentationFormatter
+  private let configuration: RefreshConfiguration
   private var latestResult: RefreshResult?
 
   public init(
     refreshUseCase: any RefreshQuotaUseCaseProtocol,
     clock: any Clock,
     formatter: PresentationFormatter = .init(),
+    configuration: RefreshConfiguration = .live,
     selectedTaskSize: TaskSize = .medium,
     quotaDisplayMode: QuotaDisplayMode = .remaining,
     taskSizePolicy: TaskSizePolicy = .default
@@ -35,6 +39,7 @@ public final class AppViewModel: ObservableObject {
     self.refreshUseCase = refreshUseCase
     self.clock = clock
     self.formatter = formatter
+    self.configuration = configuration
     self.selectedTaskSize = selectedTaskSize
     self.quotaDisplayMode = quotaDisplayMode
     self.taskSizePolicy = taskSizePolicy
@@ -63,24 +68,54 @@ public final class AppViewModel: ObservableObject {
   }
 
   public func panelOpened() async {
-    latestResult = await refreshUseCase.current()
+    await loadInitialResult()
     render()
     await refresh()
   }
 
-  public func refresh() async {
-    guard !isRefreshing else { return }
-    isRefreshing = true
-    latestResult = await refreshUseCase.refresh()
-    isRefreshing = false
+  /// Publishes each completed card immediately. Selecting one card never refetches its peer.
+  public func refresh(provider: ProviderIdentifier? = nil) async {
+    await loadInitialResult()
+    let candidates = (provider.map { [$0] } ?? ProviderIdentifier.allCases).filter(canRefresh)
+    guard !candidates.isEmpty else { return }
+    refreshingProviders.formUnion(candidates)
     render()
+    let useCase = refreshUseCase
+    await withTaskGroup(of: ProviderStatus.self) { group in
+      for candidate in candidates {
+        group.addTask { await useCase.refresh(provider: candidate) }
+      }
+      for await status in group { receive(status) }
+    }
+  }
+
+  private func loadInitialResult() async {
+    guard latestResult == nil else { return }
+    let cached = await refreshUseCase.current()
+    if latestResult == nil { latestResult = cached }
+    render()
+  }
+
+  private func receive(_ status: ProviderStatus) {
+    var statuses = latestResult?.statuses ?? [:]
+    statuses[status.provider] = status
+    latestResult = RefreshResult(statuses: statuses, completedAt: clock.now())
+    refreshingProviders.remove(status.provider)
+    render()
+  }
+
+  private func canRefresh(_ provider: ProviderIdentifier) -> Bool {
+    !refreshingProviders.contains(provider)
+      && (latestResult?.statuses[provider]?.canRefresh(at: clock.now()) ?? true)
   }
 
   public func clockTicked() { render() }
 
   private func render() {
-    guard let result = latestResult else { return }
+    guard let latestResult else { return }
     let now = clock.now()
+    let result = latestResult.evaluated(at: now, staleAfter: configuration.staleAfter)
+    canRefreshAnyProvider = ProviderIdentifier.allCases.contains(where: canRefresh)
     providerCards = ProviderIdentifier.allCases.map { provider in
       makeCard(status: result.statuses[provider], provider: provider, now: now)
     }
@@ -92,7 +127,9 @@ public final class AppViewModel: ObservableObject {
       staleProviders: result.staleProviders,
       now: now
     )
-    recommendation = makeRecommendation(decision, now: now)
+    recommendation = RecommendationFormatter(formatter: formatter).model(
+      for: decision, taskSize: selectedTaskSize, policy: taskSizePolicy, now: now
+    )
   }
 
   private func makeCard(
@@ -101,26 +138,30 @@ public final class AppViewModel: ObservableObject {
     now: Date
   ) -> ProviderCardModel {
     let windows = status?.snapshot.map { Array($0.windows.values) } ?? []
-    let weeklyTitle = weeklyRowTitle(for: windows)
-    let rows =
-      windows
-      .sorted { sortIndex($0.kind) < sortIndex($1.kind) }
-      .map {
-        formatter.row(
-          provider: provider,
-          window: $0,
-          now: now,
-          weeklyTitle: weeklyTitle,
-          displayMode: quotaDisplayMode
-        )
-      }
     return ProviderCardModel(
       provider: provider,
       title: formatter.providerTitle(provider),
       freshnessText: cardFreshnessText(status: status, windows: windows),
-      rows: rows,
-      recoveryText: status?.failure.map { ErrorCopy.recovery(for: provider, failure: $0) }
+      rows: makeRows(windows, provider: provider, now: now),
+      recoveryText: status?.failure.map { ErrorCopy.recovery(for: provider, failure: $0) },
+      isRefreshing: refreshingProviders.contains(provider),
+      canRefresh: canRefresh(provider),
+      refreshAvailabilityText: status?.nextRefreshAt.flatMap {
+        formatter.refreshAvailabilityText($0, now: now)
+      }
     )
+  }
+
+  private func makeRows(
+    _ windows: [QuotaWindow], provider: ProviderIdentifier, now: Date
+  ) -> [QuotaRowModel] {
+    let weeklyTitle = weeklyRowTitle(for: windows)
+    return windows.sorted { sortIndex($0.kind) < sortIndex($1.kind) }.map {
+      formatter.row(
+        provider: provider, window: $0, now: now,
+        weeklyTitle: weeklyTitle, displayMode: quotaDisplayMode
+      )
+    }
   }
 
   /// Names the all-models week only on a card that also shows a model-scoped week, so a provider
@@ -135,43 +176,6 @@ public final class AppViewModel: ObservableObject {
       status?.snapshot?.windows[$0] != nil
     }
     return windows.isEmpty || isComplete ? base : "\(base) · Incomplete"
-  }
-
-  private func makeRecommendation(_ value: Recommendation, now: Date) -> RecommendationModel {
-    switch value.decision {
-    case .provider(let provider):
-      let isOnlySafe = value.reason == .onlySafe(provider)
-      return RecommendationModel(
-        title: "Safer choice: \(formatter.providerTitle(provider))",
-        detail: isOnlySafe
-          ? "Only this provider meets both reserves for the selected task size."
-          : "It has the larger minimum quota margin across both windows.",
-        tone: .positive
-      )
-    case .neutral:
-      let tolerance = String(format: "%.2f", taskSizePolicy.neutralTolerance)
-      return RecommendationModel(
-        title: "Both look safe",
-        detail: "Their minimum quota margins differ by less than \(tolerance).",
-        tone: .neutral
-      )
-    case .noSafeChoice:
-      let reset =
-        value.nearestRelevantReset
-        .map { formatter.resetText($0, now: now).lowercased() } ?? "reset time unavailable"
-      let failures = value.failures.map { formatter.failureLabel($0) }.joined(separator: ", ")
-      return RecommendationModel(
-        title: "No safe choice",
-        detail: "Below reserve: \(failures); \(reset).",
-        tone: .warning
-      )
-    case .unavailable:
-      return RecommendationModel(
-        title: "Recommendation unavailable",
-        detail: "Fresh short-window and weekly data is required from both providers.",
-        tone: .unavailable
-      )
-    }
   }
 
   private func freshnessText(_ freshness: SnapshotFreshness) -> String {

@@ -24,9 +24,33 @@ public struct ConstraintFailure: Equatable, Sendable {
   public let scopeLabel: String?
 }
 
+/// The constraint with the smallest remaining-to-required ratio for one provider.
+public struct ProviderAssessment: Equatable, Sendable {
+  public let provider: ProviderIdentifier
+  public let limitingWindow: QuotaWindow
+  public let requiredRemaining: Double
+
+  public var margin: Double { limitingWindow.remaining.value / requiredRemaining }
+}
+
 public struct Recommendation: Equatable, Sendable {
   public let decision: RecommendationDecision
   public let reason: RecommendationReason
   public let failures: [ConstraintFailure]
   public let nearestRelevantReset: Date?
+  public let assessments: [ProviderAssessment]
+
+  public init(
+    decision: RecommendationDecision,
+    reason: RecommendationReason,
+    failures: [ConstraintFailure],
+    nearestRelevantReset: Date?,
+    assessments: [ProviderAssessment] = []
+  ) {
+    self.decision = decision
+    self.reason = reason
+    self.failures = failures
+    self.nearestRelevantReset = nearestRelevantReset
+    self.assessments = assessments
+  }
 }

@@ -65,6 +65,13 @@ public struct PresentationFormatter: Sendable {
     return "Resets in \(Int(ceil(seconds / 86_400)))d"
   }
 
+  public func refreshAvailabilityText(_ availableAt: Date, now: Date) -> String? {
+    let seconds = availableAt.timeIntervalSince(now)
+    guard seconds > 0 else { return nil }
+    if seconds < 60 { return "Refresh available in \(Int(ceil(seconds)))s" }
+    return "Refresh available in \(Int(ceil(seconds / 60)))m"
+  }
+
   public func ageText(_ fetchedAt: Date, now: Date) -> String {
     let seconds = max(0, now.timeIntervalSince(fetchedAt))
     if seconds < 60 { return "Updated just now" }

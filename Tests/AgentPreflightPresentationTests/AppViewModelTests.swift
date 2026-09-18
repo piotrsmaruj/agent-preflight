@@ -41,7 +41,7 @@ struct AppViewModelTests {
     #expect(isVisibleAfterFirstOpening)
     #expect(model.isPanelVisible)
     let refreshCalls = await useCase.refreshCalls
-    #expect(refreshCalls == 2)
+    #expect(refreshCalls == 4)
   }
 
   @Test("closing the panel marks it hidden without refreshing")
@@ -57,7 +57,7 @@ struct AppViewModelTests {
 
     #expect(!model.isPanelVisible)
     let refreshCalls = await useCase.refreshCalls
-    #expect(refreshCalls == 1)
+    #expect(refreshCalls == 2)
   }
 
   @Test("a quota row carries textual and accessible state")
@@ -547,8 +547,9 @@ private actor RefreshUseCaseStub: RefreshQuotaUseCaseProtocol {
 
   func current() async -> RefreshResult { result }
 
-  func refresh() async -> RefreshResult {
+  func refresh(provider: ProviderIdentifier) async -> ProviderStatus {
     refreshCalls += 1
-    return result
+    return result.statuses[provider]
+      ?? ProviderStatus(provider: provider, snapshot: nil, freshness: .unavailable, failure: nil)
   }
 }

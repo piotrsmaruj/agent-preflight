@@ -10,7 +10,12 @@ import Foundation
 /// without touching a provider.
 @MainActor
 public final class AppViewModel: ObservableObject {
-  @Published public var selectedTaskSize: TaskSize { didSet { render() } }
+  @Published public var selectedTaskSize: TaskSize {
+    didSet {
+      render()
+      persistTaskSizeSelection()
+    }
+  }
   @Published public var quotaDisplayMode: QuotaDisplayMode { didSet { render() } }
   @Published public var taskSizePolicy: TaskSizePolicy { didSet { render() } }
   @Published public private(set) var providerCards: [ProviderCardModel]
@@ -25,7 +30,12 @@ public final class AppViewModel: ObservableObject {
   private let clock: any Clock
   private let formatter: PresentationFormatter
   private let configuration: RefreshConfiguration
+  private let taskSizeSelectionStore: (any TaskSizeSelectionStore)?
   private var latestResult: RefreshResult?
+  private var hasLoadedTaskSize = false
+  private var hasSelectedTaskSize = false
+  private var isRestoringTaskSize = false
+  private var selectionPersistence: Task<Void, Never> = Task {}
 
   public init(
     refreshUseCase: any RefreshQuotaUseCaseProtocol,
@@ -34,12 +44,14 @@ public final class AppViewModel: ObservableObject {
     configuration: RefreshConfiguration = .live,
     selectedTaskSize: TaskSize = .medium,
     quotaDisplayMode: QuotaDisplayMode = .remaining,
-    taskSizePolicy: TaskSizePolicy = .default
+    taskSizePolicy: TaskSizePolicy = .default,
+    taskSizeSelectionStore: (any TaskSizeSelectionStore)? = nil
   ) {
     self.refreshUseCase = refreshUseCase
     self.clock = clock
     self.formatter = formatter
     self.configuration = configuration
+    self.taskSizeSelectionStore = taskSizeSelectionStore
     self.selectedTaskSize = selectedTaskSize
     self.quotaDisplayMode = quotaDisplayMode
     self.taskSizePolicy = taskSizePolicy
@@ -54,6 +66,7 @@ public final class AppViewModel: ObservableObject {
     }
     self.recommendation = RecommendationModel(
       title: "Recommendation unavailable",
+      summary: "Waiting for fresh quota data.",
       detail: "Waiting for fresh quota data.",
       tone: .unavailable
     )
@@ -68,9 +81,35 @@ public final class AppViewModel: ObservableObject {
   }
 
   public func panelOpened() async {
+    await loadTaskSizeSelection()
     await loadInitialResult()
     render()
     await refresh()
+  }
+
+  /// Waits for queued selection writes, for callers that need a durable preference before leaving.
+  public func persistedChangesCompleted() async { await selectionPersistence.value }
+
+  private func loadTaskSizeSelection() async {
+    guard !hasLoadedTaskSize, let taskSizeSelectionStore else { return }
+    hasLoadedTaskSize = true
+    let storedSize = await taskSizeSelectionStore.selectedTaskSize()
+    guard !hasSelectedTaskSize else { return }
+    isRestoringTaskSize = true
+    selectedTaskSize = storedSize
+    isRestoringTaskSize = false
+  }
+
+  private func persistTaskSizeSelection() {
+    guard !isRestoringTaskSize else { return }
+    hasSelectedTaskSize = true
+    guard let taskSizeSelectionStore else { return }
+    let previous = selectionPersistence
+    let size = selectedTaskSize
+    selectionPersistence = Task {
+      await previous.value
+      await taskSizeSelectionStore.setSelectedTaskSize(size)
+    }
   }
 
   /// Publishes each completed card immediately. Selecting one card never refetches its peer.
@@ -116,9 +155,6 @@ public final class AppViewModel: ObservableObject {
     let now = clock.now()
     let result = latestResult.evaluated(at: now, staleAfter: configuration.staleAfter)
     canRefreshAnyProvider = ProviderIdentifier.allCases.contains(where: canRefresh)
-    providerCards = ProviderIdentifier.allCases.map { provider in
-      makeCard(status: result.statuses[provider], provider: provider, now: now)
-    }
     let oldestFetch = result.statuses.values.compactMap { $0.snapshot?.fetchedAt }.min()
     lastRefreshText = oldestFetch.map { formatter.ageText($0, now: now) } ?? "Not refreshed"
     let decision = RecommendationEngine(policy: taskSizePolicy).recommend(
@@ -127,6 +163,12 @@ public final class AppViewModel: ObservableObject {
       staleProviders: result.staleProviders,
       now: now
     )
+    providerCards = ProviderIdentifier.allCases.map { provider in
+      makeCard(
+        status: result.statuses[provider], provider: provider, now: now,
+        assessment: decision.assessments.first { $0.provider == provider }
+      )
+    }
     recommendation = RecommendationFormatter(formatter: formatter).model(
       for: decision, taskSize: selectedTaskSize, policy: taskSizePolicy, now: now
     )
@@ -135,31 +177,35 @@ public final class AppViewModel: ObservableObject {
   private func makeCard(
     status: ProviderStatus?,
     provider: ProviderIdentifier,
-    now: Date
+    now: Date,
+    assessment: ProviderAssessment?
   ) -> ProviderCardModel {
     let windows = status?.snapshot.map { Array($0.windows.values) } ?? []
     return ProviderCardModel(
       provider: provider,
       title: formatter.providerTitle(provider),
       freshnessText: cardFreshnessText(status: status, windows: windows),
-      rows: makeRows(windows, provider: provider, now: now),
+      rows: makeRows(windows, provider: provider, now: now, assessment: assessment),
       recoveryText: status?.failure.map { ErrorCopy.recovery(for: provider, failure: $0) },
       isRefreshing: refreshingProviders.contains(provider),
       canRefresh: canRefresh(provider),
       refreshAvailabilityText: status?.nextRefreshAt.flatMap {
         formatter.refreshAvailabilityText($0, now: now)
-      }
+      },
+      capacityText: formatter.capacityText(assessment)
     )
   }
 
   private func makeRows(
-    _ windows: [QuotaWindow], provider: ProviderIdentifier, now: Date
+    _ windows: [QuotaWindow], provider: ProviderIdentifier, now: Date,
+    assessment: ProviderAssessment?
   ) -> [QuotaRowModel] {
     let weeklyTitle = weeklyRowTitle(for: windows)
-    return windows.sorted { sortIndex($0.kind) < sortIndex($1.kind) }.map {
+    return windows.sorted { sortIndex($0.kind) < sortIndex($1.kind) }.map { window in
       formatter.row(
-        provider: provider, window: $0, now: now,
-        weeklyTitle: weeklyTitle, displayMode: quotaDisplayMode
+        provider: provider, window: window, now: now,
+        weeklyTitle: weeklyTitle, displayMode: quotaDisplayMode,
+        isLimiting: assessment?.limitingWindow.kind == window.kind
       )
     }
   }

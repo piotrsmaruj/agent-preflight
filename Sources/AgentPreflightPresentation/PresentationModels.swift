@@ -14,6 +14,7 @@ public struct QuotaRowModel: Identifiable, Equatable, Sendable {
   public let resetText: String
   public let stateText: String
   public let accessibilityLabel: String
+  public let isLimiting: Bool
 
   public init(
     kind: QuotaWindowKind,
@@ -22,7 +23,8 @@ public struct QuotaRowModel: Identifiable, Equatable, Sendable {
     percentageText: String,
     resetText: String,
     stateText: String,
-    accessibilityLabel: String
+    accessibilityLabel: String,
+    isLimiting: Bool = false
   ) {
     self.kind = kind
     self.title = title
@@ -31,6 +33,7 @@ public struct QuotaRowModel: Identifiable, Equatable, Sendable {
     self.resetText = resetText
     self.stateText = stateText
     self.accessibilityLabel = accessibilityLabel
+    self.isLimiting = isLimiting
   }
 }
 
@@ -45,6 +48,7 @@ public struct ProviderCardModel: Identifiable, Equatable, Sendable {
   public let isRefreshing: Bool
   public let canRefresh: Bool
   public let refreshAvailabilityText: String?
+  public let capacityText: String?
 
   public init(
     provider: ProviderIdentifier,
@@ -54,7 +58,8 @@ public struct ProviderCardModel: Identifiable, Equatable, Sendable {
     recoveryText: String?,
     isRefreshing: Bool = false,
     canRefresh: Bool = true,
-    refreshAvailabilityText: String? = nil
+    refreshAvailabilityText: String? = nil,
+    capacityText: String? = nil
   ) {
     self.provider = provider
     self.title = title
@@ -64,23 +69,27 @@ public struct ProviderCardModel: Identifiable, Equatable, Sendable {
     self.isRefreshing = isRefreshing
     self.canRefresh = canRefresh
     self.refreshAvailabilityText = refreshAvailabilityText
+    self.capacityText = capacityText
   }
 }
 
 public enum RecommendationTone: Equatable, Sendable {
   case positive
   case neutral
+  case informational
   case warning
   case unavailable
 }
 
 public struct RecommendationModel: Equatable, Sendable {
   public let title: String
+  public let summary: String
   public let detail: String
   public let tone: RecommendationTone
 
-  public init(title: String, detail: String, tone: RecommendationTone) {
+  public init(title: String, summary: String = "", detail: String, tone: RecommendationTone) {
     self.title = title
+    self.summary = summary
     self.detail = detail
     self.tone = tone
   }

@@ -24,6 +24,11 @@ public struct ProviderCardView: View {
           .disabled(!model.canRefresh)
           .accessibilityLabel("Refresh \(model.title) quota")
       }
+      if let capacity = model.capacityText {
+        Text(capacity)
+          .font(.caption.weight(.medium))
+          .help("Uses your configured thresholds. It does not predict task cost or completion.")
+      }
       if model.rows.isEmpty {
         Label(
           model.isRefreshing ? "Fetching quota…" : "Quota windows unavailable",
@@ -58,20 +63,28 @@ private struct QuotaRowView: View {
     VStack(alignment: .leading, spacing: 4) {
       HStack {
         Text(model.title).font(.caption)
+        if model.isLimiting {
+          Text("Limiting")
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(.secondary)
+            .help("This window sets the quota margin for the selected task size.")
+        }
         Spacer()
-        Text(model.percentageText).font(.caption.weight(.medium))
+        Text(model.percentageText)
+          .font(.subheadline.weight(.semibold))
+          .monospacedDigit()
       }
       if let percentageValue = model.percentageValue {
         ProgressView(value: percentageValue, total: 100)
           .tint(tint)
       }
-      HStack {
-        Text(model.resetText)
-        Spacer()
-        Text(model.stateText)
-      }
-      .font(.caption2)
-      .foregroundStyle(.secondary)
+      Text(model.resetText)
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+      Text(model.stateText)
+        .font(.caption2)
+        .foregroundStyle(.secondary)
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(model.accessibilityLabel)

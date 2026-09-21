@@ -8,6 +8,116 @@ import Testing
 @Suite("App view model")
 @MainActor
 struct AppViewModelTests {
+  @Test("opening the panel restores the previous task size")
+  func panelRestoresPreviousTaskSize() async throws {
+    let model = AppViewModel(
+      refreshUseCase: RefreshUseCaseStub(result: try completeResult()),
+      clock: FixedPresentationClock(now: referenceDate),
+      taskSizeSelectionStore: InMemoryTaskSizeSelectionStore(size: .large)
+    )
+    await model.panelOpened()
+
+    #expect(model.selectedTaskSize == .large)
+    #expect(model.recommendation.detail.contains("60% required"))
+  }
+
+  @Test("rapid task selections survive reopening with the last selection")
+  func rapidSelectionsPersistLastChoice() async throws {
+    let store = InMemoryTaskSizeSelectionStore(size: .large)
+    let useCase = RefreshUseCaseStub(result: try completeResult())
+    let model = AppViewModel(
+      refreshUseCase: useCase, clock: FixedPresentationClock(now: referenceDate),
+      taskSizeSelectionStore: store
+    )
+    await model.panelOpened()
+    model.selectedTaskSize = .small
+    model.selectedTaskSize = .large
+    model.selectedTaskSize = .medium
+    model.selectedTaskSize = .small
+    await model.persistedChangesCompleted()
+
+    let reopened = AppViewModel(
+      refreshUseCase: useCase, clock: FixedPresentationClock(now: referenceDate),
+      taskSizeSelectionStore: store
+    )
+    await reopened.panelOpened()
+    #expect(reopened.selectedTaskSize == .small)
+  }
+
+  @Test("restoring preferences does not overwrite a selection made before opening")
+  func restoringPreferencesPreservesNewSelection() async throws {
+    let store = InMemoryTaskSizeSelectionStore(size: .large)
+    let model = AppViewModel(
+      refreshUseCase: RefreshUseCaseStub(result: try completeResult()),
+      clock: FixedPresentationClock(now: referenceDate), taskSizeSelectionStore: store
+    )
+    model.selectedTaskSize = .small
+    await model.panelOpened()
+    await model.persistedChangesCompleted()
+
+    #expect(model.selectedTaskSize == .small)
+    #expect(await store.selectedTaskSize() == .small)
+  }
+
+  @Test("the healthy card shows its largest eligible size and limiting window")
+  func healthyCardShowsCapacityAndLimitingWindow() async throws {
+    let model = AppViewModel(
+      refreshUseCase: RefreshUseCaseStub(result: try partialFailureResult()),
+      clock: FixedPresentationClock(now: referenceDate)
+    )
+    await model.panelOpened()
+
+    let codex = try #require(model.providerCards.first { $0.provider == .codex })
+    let claude = try #require(model.providerCards.first { $0.provider == .claudeCode })
+    #expect(codex.capacityText == "Largest eligible task: L")
+    #expect(codex.rows.filter(\.isLimiting).map(\.kind) == [.short])
+    #expect(codex.rows.first?.accessibilityLabel.contains("Limiting window") == true)
+    #expect(claude.capacityText == nil)
+  }
+
+  @Test("a policy edit recomputes capacity and the limiting window without a refresh")
+  func policyEditRecomputesCapacityAndLimitingWindow() async throws {
+    let useCase = RefreshUseCaseStub(result: try completeResult())
+    let model = AppViewModel(
+      refreshUseCase: useCase, clock: FixedPresentationClock(now: referenceDate))
+    await model.panelOpened()
+    let calls = await useCase.refreshCalls
+    model.taskSizePolicy = try TaskSizePolicy(
+      small: ReserveRequirement(short: 10, weekly: 10),
+      medium: ReserveRequirement(short: 10, weekly: 75),
+      large: ReserveRequirement(short: 95, weekly: 95), neutralTolerance: 0.1
+    )
+    model.quotaDisplayMode = .used
+
+    let codex = try #require(model.providerCards.first { $0.provider == .codex })
+    #expect(codex.capacityText == "Largest eligible task: S")
+    #expect(codex.rows.filter(\.isLimiting).map(\.kind) == [.weekly])
+    #expect(await useCase.refreshCalls == calls)
+  }
+
+  @Test("stale quota does not advertise task capacity or a limiting window")
+  func staleQuotaDoesNotAdvertiseCapacity() async throws {
+    let model = AppViewModel(
+      refreshUseCase: RefreshUseCaseStub(result: try staleResult()),
+      clock: FixedPresentationClock(now: referenceDate)
+    )
+    await model.panelOpened()
+
+    #expect(model.providerCards.allSatisfy { $0.capacityText == nil })
+    #expect(model.providerCards.flatMap(\.rows).allSatisfy { !$0.isLimiting })
+  }
+
+  @Test("quota below the selected task thresholds can still support a smaller task")
+  func insufficientSelectedTaskShowsSmallerEligibleSize() async throws {
+    let model = AppViewModel(
+      refreshUseCase: RefreshUseCaseStub(result: try insufficientResult()),
+      clock: FixedPresentationClock(now: referenceDate)
+    )
+    await model.panelOpened()
+
+    #expect(model.providerCards.allSatisfy { $0.capacityText == "Largest eligible task: S" })
+  }
+
   @Test("changing the task size recomputes without refreshing again")
   func changingTaskSizeRecomputesWithoutRefreshing() async throws {
     let useCase = RefreshUseCaseStub(result: try completeResult())
@@ -75,8 +185,8 @@ struct AppViewModelTests {
     #expect(!row.stateText.isEmpty)
   }
 
-  @Test("a partial failure keeps the healthy card and disables the recommendation")
-  func partialFailureKeepsHealthyProviderCardAndDisablesRecommendation() async throws {
+  @Test("a partial failure keeps the healthy provider's threshold assessment")
+  func partialFailureKeepsHealthyProviderAssessment() async throws {
     let model = AppViewModel(
       refreshUseCase: RefreshUseCaseStub(result: try partialFailureResult()),
       clock: FixedPresentationClock(now: referenceDate)
@@ -85,7 +195,10 @@ struct AppViewModelTests {
     await model.panelOpened()
 
     #expect(model.providerCards.first { $0.provider == .codex }?.rows.count == 2)
-    #expect(model.recommendation.title == "Recommendation unavailable")
+    #expect(model.recommendation.title == "Codex meets M thresholds")
+    #expect(model.recommendation.tone == .informational)
+    #expect(model.recommendation.detail.contains("Claude Code"))
+    #expect(model.recommendation.detail.contains("Comparison unavailable"))
     #expect(model.providerCards.first { $0.provider == .claudeCode }?.recoveryText != nil)
   }
 
@@ -134,7 +247,7 @@ struct AppViewModelTests {
     #expect(short.percentageText == "Remaining unknown")
     #expect(short.percentageValue == nil)
     #expect(short.resetText == "Refresh required")
-    #expect(model.recommendation.title == "Recommendation unavailable")
+    #expect(model.recommendation.title == "Claude Code meets M thresholds")
   }
 
   @Test("no safe choice names the failed constraints and the nearest reset")
@@ -149,7 +262,7 @@ struct AppViewModelTests {
     #expect(model.recommendation.title == "No safe choice")
     #expect(model.recommendation.detail.contains("Codex short"))
     #expect(model.recommendation.detail.contains("Claude Code weekly"))
-    #expect(model.recommendation.detail.contains("resets in 15m"))
+    #expect(model.recommendation.detail.contains("in 15m"))
   }
 
   @Test("the Claude card separates the all-models week from the model-scoped week")
@@ -182,7 +295,7 @@ struct AppViewModelTests {
     #expect(model.recommendation.detail.contains("Codex short"))
     #expect(model.recommendation.detail.contains("Claude Code weekly (Fable)"))
     #expect(!model.recommendation.detail.contains("Claude Code weekly;"))
-    #expect(model.recommendation.detail.contains("resets in 15m"))
+    #expect(model.recommendation.detail.contains("in 15m"))
   }
 
   @Test("a window with an unknown reset keeps its percentage and says so")
@@ -199,8 +312,8 @@ struct AppViewModelTests {
     #expect(row.accessibilityLabel.contains("Reset unavailable"))
   }
 
-  @Test("an unknown reset in one window disables the recommendation")
-  func unknownResetDisablesRecommendation() async throws {
+  @Test("an unknown reset excludes only the affected provider from assessment")
+  func unknownResetExcludesOnlyAffectedProvider() async throws {
     let model = AppViewModel(
       refreshUseCase: RefreshUseCaseStub(result: try unknownShortResetResult()),
       clock: FixedPresentationClock(now: referenceDate)
@@ -208,7 +321,7 @@ struct AppViewModelTests {
 
     await model.panelOpened()
 
-    #expect(model.recommendation.title == "Recommendation unavailable")
+    #expect(model.recommendation.title == "Codex meets M thresholds")
   }
 
   @Test("switching to used percentages re-renders the rows without refreshing again")
@@ -296,6 +409,7 @@ struct AppViewModelTests {
 
     #expect(callsAfterPolicy == callsAfterOpen)
     #expect(model.recommendation.title == "No safe choice")
+    #expect(model.providerCards.allSatisfy { $0.capacityText == "No task size meets thresholds" })
   }
 
   @Test("the neutral explanation quotes the configured tolerance")
@@ -319,6 +433,16 @@ struct AppViewModelTests {
 }
 
 private let referenceDate = Date(timeIntervalSince1970: 1_788_505_200)
+
+private actor InMemoryTaskSizeSelectionStore: TaskSizeSelectionStore {
+  private var size: TaskSize
+
+  init(size: TaskSize) { self.size = size }
+
+  func selectedTaskSize() async -> TaskSize { size }
+
+  func setSelectedTaskSize(_ size: TaskSize) async { self.size = size }
+}
 
 private func completeResult(shortResetOffset: TimeInterval = 3_600) throws -> RefreshResult {
   let codex = try presentationSnapshot(.codex, shortResetOffset: shortResetOffset)

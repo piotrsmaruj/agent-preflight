@@ -9,7 +9,7 @@ public enum TaskSizePolicyError: Error, Equatable, Sendable {
   case neutralToleranceOutOfRange(Double)
 }
 
-/// The quota a task of one size must leave untouched in each window.
+/// The minimum remaining quota required before starting a task of one size.
 ///
 /// A reserve is a percentage and must stay above zero: the recommendation divides remaining quota
 /// by the required reserve, so a zero reserve would make every provider infinitely safe and

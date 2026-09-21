@@ -7,6 +7,11 @@ Choose the safer subscription-backed coding agent before starting a task.
 - Shows remaining — or used — short-window and weekly quota for Codex and Claude Code.
 - Shows Claude's model-scoped week (`Weekly · Fable`) next to the all-models week whenever the usage endpoint reports one.
 - Recommends the safer option for an S, M, or L task using reserves you can edit, with the limiting remaining and required percentages.
+- Leads with the task decision and a short explanation; **Why?** expands the quota arithmetic.
+- Explains S/M/L with examples and remembers the last selected size across launches.
+- Shows each usable provider's largest eligible task size and highlights the limiting quota window.
+- Keeps a threshold assessment available when only one provider has usable data, with an explicit notice that comparison is unavailable.
+- Shows reset dates in your local time zone together with a countdown in days, hours, and minutes.
 - Refreshes provider cards independently, with a refresh action and cooldown countdown on each card.
 - Follows the macOS theme, or stays light or dark whatever macOS does.
 - Runs locally with no backend, analytics, account, or background polling.
@@ -60,7 +65,11 @@ Codex remains responsible for its credentials through app-server. Agent Prefligh
 
 Both percentages describe the same window, so they always add up to 100; the app rounds once and subtracts, rather than rounding each independently.
 
+The main panel starts with task size and recommendation, followed by the provider cards. It scrolls when expanded explanations, extra quota windows, or recovery messages need more space. S/M/L examples (small fix, feature with tests, larger refactor) are only guides; your configured thresholds determine the assessment. The last selection is saved automatically.
+
 A reserve is a percentage between 1 and 100 and the neutral tolerance is between 0 and 1. Typed values are validated on save: a rejected entry is reported inline and never reaches the recommendation. **Restore defaults** puts the documented policy back.
+
+A reserve means the minimum remaining quota **before starting** that task size. It is not a forecast of task consumption or quota remaining after completion.
 
 ## Recommendation policy
 
@@ -73,6 +82,10 @@ The default reserves, and what **Restore defaults** writes:
 | L | 60% | 20% |
 
 For each provider the app takes the lower of `short remaining / required short` and `weekly remaining / required weekly`. When Claude reports a model-scoped week, the weekly ratio uses whichever of the two weekly windows has less quota left, and an explanation names that model. One safe provider wins. When both are safe, the larger minimum margin wins; a difference below the neutral tolerance (`0.10` by default) is neutral. Exactly equal margins are always neutral, including when the tolerance is zero. The explanation shows each provider's limiting window, its remaining percentage, and the required reserve for the selected task size; these values always describe remaining quota, including in Used display mode. Missing, stale, or expired data disables comparison. “Safer choice” is a conservative quota comparison, not a guarantee that a task will finish.
+
+When only one provider has fresh, complete data with known future reset times, the app still reports whether that provider meets the selected size's thresholds. It does not rank that provider against the unavailable one. Stale, incomplete, and expired providers never receive a capacity estimate or a limiting-window marker.
+
+**Largest eligible task** checks L, M, and S against that provider's short and binding weekly windows using the current policy. Each size is evaluated independently, including when custom thresholds do not increase from S to L. A provider may fail the selected size while still meeting another size's thresholds. If none qualifies, the card says so; this differs from unknown capacity caused by unusable data.
 
 Editing the reserves changes only which provider the app calls safer; it cannot change what a provider actually meters. A reserve of zero is rejected because it would make every provider infinitely safe and silently disable the comparison.
 

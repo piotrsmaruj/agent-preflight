@@ -7,17 +7,26 @@ import Foundation
 /// Every read falls back to the documented default rather than failing: a preference written by a
 /// newer build, hand-edited, or corrupted must leave the app usable, so an undecodable value is
 /// treated exactly like an absent one.
-public actor UserDefaultsAppSettingsStore: AppSettingsStore {
+public actor UserDefaultsAppSettingsStore: AppSettingsStore, TaskSizeSelectionStore {
   public static let codexPathKey = "codexExecutablePath"
   public static let appearanceKey = "appearancePreference"
   public static let quotaDisplayModeKey = "quotaDisplayMode"
   public static let taskSizePolicyKey = "taskSizePolicy"
+  public static let selectedTaskSizeKey = "selectedTaskSize"
 
   private let defaults: UserDefaults
   private let encoder = JSONEncoder()
   private let decoder = JSONDecoder()
 
   public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+  public func selectedTaskSize() async -> TaskSize {
+    rawValue(forKey: Self.selectedTaskSizeKey) ?? .medium
+  }
+
+  public func setSelectedTaskSize(_ size: TaskSize) async {
+    defaults.set(size.rawValue, forKey: Self.selectedTaskSizeKey)
+  }
 
   public func codexExecutablePath() async -> String? {
     defaults.string(forKey: Self.codexPathKey)

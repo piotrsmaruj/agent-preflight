@@ -4,6 +4,7 @@ public enum RecommendationDecision: Equatable, Sendable {
   case provider(ProviderIdentifier)
   case neutral
   case noSafeChoice
+  /// A comparison is unavailable; `assessments` may still describe one usable provider.
   case unavailable
 }
 
@@ -29,6 +30,8 @@ public struct ProviderAssessment: Equatable, Sendable {
   public let provider: ProviderIdentifier
   public let limitingWindow: QuotaWindow
   public let requiredRemaining: Double
+  /// Largest configured size whose thresholds this provider currently meets; nil if none fits.
+  public let largestEligibleTaskSize: TaskSize?
 
   public var margin: Double { limitingWindow.remaining.value / requiredRemaining }
 }

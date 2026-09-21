@@ -45,6 +45,8 @@ struct QuotaRefreshRegressionTests {
     model.clockTicked()
     #expect(model.recommendation.title == "Recommendation unavailable")
     #expect(model.providerCards.allSatisfy { $0.freshnessText == "Stale" })
+    #expect(model.providerCards.allSatisfy { $0.capacityText == nil })
+    #expect(model.providerCards.flatMap(\.rows).allSatisfy { !$0.isLimiting })
   }
 
   @Test("recommendation explains the limiting remaining and required percentages")

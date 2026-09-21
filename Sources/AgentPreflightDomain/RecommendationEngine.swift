@@ -19,13 +19,14 @@ public struct RecommendationEngine: Sendable {
     staleProviders: Set<ProviderIdentifier>,
     now: Date
   ) -> Recommendation {
-    guard staleProviders.isEmpty,
-      let codex = assess(.codex, snapshots: snapshots, taskSize: taskSize, now: now),
-      let claude = assess(.claudeCode, snapshots: snapshots, taskSize: taskSize, now: now)
-    else {
-      return unavailable()
+    let available = ProviderIdentifier.allCases.compactMap { provider -> Assessment? in
+      guard !staleProviders.contains(provider) else { return nil }
+      return assess(provider, snapshots: snapshots, taskSize: taskSize, now: now)
     }
-    return decide(codex, claude)
+    guard available.count == ProviderIdentifier.allCases.count else {
+      return unavailable(assessments: available)
+    }
+    return decide(available[0], available[1])
   }
 
   private func assess(
@@ -51,9 +52,18 @@ public struct RecommendationEngine: Sendable {
     let summary = ProviderAssessment(
       provider: provider,
       limitingWindow: shortIsLimiting ? short : weekly,
-      requiredRemaining: shortIsLimiting ? required.short : required.weekly
+      requiredRemaining: shortIsLimiting ? required.short : required.weekly,
+      largestEligibleTaskSize: largestEligibleTaskSize(short: short, weekly: weekly)
     )
     return Assessment(summary: summary, failures: failures)
+  }
+
+  /// Checks each size independently: custom reserves need not increase from S through L.
+  private func largestEligibleTaskSize(short: QuotaWindow, weekly: QuotaWindow) -> TaskSize? {
+    TaskSize.allCases.reversed().first { size in
+      let required = policy.requirement(for: size)
+      return short.remaining.value >= required.short && weekly.remaining.value >= required.weekly
+    }
   }
 
   /// Returns the weekly window the task must fit into: the more constraining of the all-models
@@ -116,12 +126,14 @@ public struct RecommendationEngine: Sendable {
     return (.provider(winner), .largerMargin(winner))
   }
 
-  private func unavailable() -> Recommendation {
-    Recommendation(
+  private func unavailable(assessments: [Assessment]) -> Recommendation {
+    let failures = assessments.flatMap(\.failures)
+    return Recommendation(
       decision: .unavailable,
       reason: .incompleteOrStaleData,
-      failures: [],
-      nearestRelevantReset: nil
+      failures: failures,
+      nearestRelevantReset: failures.map(\.resetsAt).min(),
+      assessments: assessments.map(\.summary)
     )
   }
 

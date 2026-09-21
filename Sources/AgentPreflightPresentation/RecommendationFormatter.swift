@@ -18,12 +18,34 @@ public struct RecommendationFormatter: Sendable {
     case .noSafeChoice:
       return insufficient(value, taskSize: taskSize, now: now)
     case .unavailable:
+      if let assessment = value.assessments.first {
+        return singleProvider(value, assessment: assessment, taskSize: taskSize)
+      }
       return RecommendationModel(
         title: "Recommendation unavailable",
-        detail: "Fresh short-window and weekly data is required from both providers.",
+        summary: "Refresh to assess a provider or compare both.",
+        detail: "Each assessment needs fresh short-window and weekly data with known reset times. "
+          + "Comparing providers requires usable data from both.",
         tone: .unavailable
       )
     }
+  }
+
+  private func singleProvider(
+    _ value: Recommendation, assessment: ProviderAssessment, taskSize: TaskSize
+  ) -> RecommendationModel {
+    let provider = formatter.providerTitle(assessment.provider)
+    let missing = ProviderIdentifier.allCases.filter { $0 != assessment.provider }
+      .map { formatter.providerTitle($0) }.joined(separator: ", ")
+    let meetsThresholds = assessment.margin >= 1
+    return RecommendationModel(
+      title:
+        "\(provider) \(meetsThresholds ? "meets" : "is below") \(sizeLabel(taskSize)) thresholds",
+      summary: "Comparison unavailable: \(missing) needs fresh, complete data.",
+      detail: "Comparison unavailable: \(missing) needs fresh, complete quota data.\n"
+        + limitingConstraints(value),
+      tone: meetsThresholds ? .informational : .warning
+    )
   }
 
   private func recommended(
@@ -35,6 +57,9 @@ public struct RecommendationFormatter: Sendable {
       : "Larger minimum quota margin for \(sizeLabel(taskSize))."
     return RecommendationModel(
       title: "Safer choice: \(formatter.providerTitle(provider))",
+      summary: value.reason == .onlySafe(provider)
+        ? "Only \(formatter.providerTitle(provider)) meets the \(sizeLabel(taskSize)) thresholds."
+        : "More quota headroom for task \(sizeLabel(taskSize)).",
       detail: "\(reason)\n\(limitingConstraints(value))",
       tone: .positive
     )
@@ -50,6 +75,7 @@ public struct RecommendationFormatter: Sendable {
       : "Margin difference below \(String(format: "%.2f", policy.neutralTolerance))."
     return RecommendationModel(
       title: "Both look safe",
+      summary: "Both meet the \(sizeLabel(taskSize)) thresholds with similar headroom.",
       detail:
         "Both meet the \(sizeLabel(taskSize)) reserves. \(explanation)\n\(limitingConstraints(value))",
       tone: .neutral
@@ -68,6 +94,8 @@ public struct RecommendationFormatter: Sendable {
       } ?? "reset time unavailable"
     return RecommendationModel(
       title: "No safe choice",
+      summary:
+        "Neither provider meets the \(sizeLabel(taskSize)) thresholds. Check the eligible sizes below.",
       detail: "Below \(sizeLabel(taskSize)) reserve: \(failures); \(reset).",
       tone: .warning
     )
@@ -94,10 +122,6 @@ public struct RecommendationFormatter: Sendable {
   }
 
   private func sizeLabel(_ size: TaskSize) -> String {
-    switch size {
-    case .small: "S"
-    case .medium: "M"
-    case .large: "L"
-    }
+    formatter.taskSizeLabel(size)
   }
 }

@@ -16,6 +16,7 @@ struct UserDefaultsAppSettingsStoreTests {
     #expect(await store.appearancePreference() == .system)
     #expect(await store.quotaDisplayMode() == .remaining)
     #expect(await store.taskSizePolicy() == .default)
+    #expect(await store.selectedTaskSize() == .medium)
   }
 
   @Test("every setting survives a write and a read")
@@ -33,11 +34,13 @@ struct UserDefaultsAppSettingsStoreTests {
     await store.setAppearancePreference(.dark)
     await store.setQuotaDisplayMode(.used)
     await store.setTaskSizePolicy(policy)
+    await store.setSelectedTaskSize(.large)
 
     #expect(await store.codexExecutablePath() == "/usr/local/bin/codex")
     #expect(await store.appearancePreference() == .dark)
     #expect(await store.quotaDisplayMode() == .used)
     #expect(await store.taskSizePolicy() == policy)
+    #expect(await store.selectedTaskSize() == .large)
   }
 
   /// A preference written by a newer build, or corrupted on disk, must not brick the app.
@@ -47,11 +50,13 @@ struct UserDefaultsAppSettingsStoreTests {
     defaults.set("sepia", forKey: UserDefaultsAppSettingsStore.appearanceKey)
     defaults.set("burned", forKey: UserDefaultsAppSettingsStore.quotaDisplayModeKey)
     defaults.set(Data("not a policy".utf8), forKey: UserDefaultsAppSettingsStore.taskSizePolicyKey)
+    defaults.set("enormous", forKey: UserDefaultsAppSettingsStore.selectedTaskSizeKey)
     let store = UserDefaultsAppSettingsStore(defaults: defaults)
 
     #expect(await store.appearancePreference() == .system)
     #expect(await store.quotaDisplayMode() == .remaining)
     #expect(await store.taskSizePolicy() == .default)
+    #expect(await store.selectedTaskSize() == .medium)
   }
 
   @Test("a blank path clears the stored value")

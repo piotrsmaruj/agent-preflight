@@ -4,12 +4,18 @@ import Foundation
 
 /// Turns domain quota values into the exact strings the panel shows.
 ///
-/// Formatting is deterministic and locale-independent so tests can assert rendered copy.
+/// Locale and time zone are injectable so dates follow the user while tests stay deterministic.
 /// A window keeps its percentage while its reset is in the future or unknown; only a reset
 /// that has already passed makes the remaining quota unknowable, because the provider has
 /// not yet confirmed the new window.
 public struct PresentationFormatter: Sendable {
-  public init() {}
+  private let locale: Locale
+  private let timeZone: TimeZone
+
+  public init(locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent) {
+    self.locale = locale
+    self.timeZone = timeZone
+  }
 
   public func providerTitle(_ provider: ProviderIdentifier) -> String {
     provider == .codex ? "Codex" : "Claude Code"
@@ -23,6 +29,30 @@ public struct PresentationFormatter: Sendable {
     }
   }
 
+  public func taskSizeLabel(_ size: TaskSize) -> String {
+    switch size {
+    case .small: "S"
+    case .medium: "M"
+    case .large: "L"
+    }
+  }
+
+  public func taskSizeExample(_ size: TaskSize) -> String {
+    switch size {
+    case .small: "Small fix"
+    case .medium: "Feature + tests"
+    case .large: "Larger refactor"
+    }
+  }
+
+  public func capacityText(_ assessment: ProviderAssessment?) -> String? {
+    guard let assessment else { return nil }
+    guard let size = assessment.largestEligibleTaskSize else {
+      return "No task size meets thresholds"
+    }
+    return "Largest eligible task: \(taskSizeLabel(size))"
+  }
+
   /// Renders one window; `weeklyTitle` lets a card that also shows a model-scoped week say which
   /// weekly window this row is, without the formatter knowing the rest of the card. `displayMode`
   /// chooses which half of the window the reader sees, and never changes the textual state, which
@@ -32,7 +62,8 @@ public struct PresentationFormatter: Sendable {
     window: QuotaWindow,
     now: Date,
     weeklyTitle: String = "Weekly",
-    displayMode: QuotaDisplayMode = .remaining
+    displayMode: QuotaDisplayMode = .remaining,
+    isLimiting: Bool = false
   ) -> QuotaRowModel {
     let remainingPercent = Int(window.remaining.value.rounded())
     let isExpired = isExpired(window.resetsAt, now: now)
@@ -53,6 +84,8 @@ public struct PresentationFormatter: Sendable {
       stateText: state,
       accessibilityLabel:
         "\(providerTitle(provider)), \(windowTitle), \(percentageText), \(reset), \(state)"
+        + (isLimiting ? ", Limiting window for the selected task size" : ""),
+      isLimiting: isLimiting
     )
   }
 
@@ -60,9 +93,36 @@ public struct PresentationFormatter: Sendable {
     guard let reset else { return "Reset unavailable" }
     let seconds = reset.timeIntervalSince(now)
     guard seconds > 0 else { return "Refresh required" }
-    if seconds < 3_600 { return "Resets in \(max(1, Int(ceil(seconds / 60))))m" }
-    if seconds < 86_400 { return "Resets in \(Int(ceil(seconds / 3_600)))h" }
-    return "Resets in \(Int(ceil(seconds / 86_400)))d"
+    let time = localizedDate(reset, template: "jm")
+    return "Resets \(resetDay(reset, now: now)) \(time) · in \(durationText(seconds))"
+  }
+
+  private func resetDay(_ reset: Date, now: Date) -> String {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = timeZone
+    if calendar.isDate(reset, inSameDayAs: now) { return "today" }
+    if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+      calendar.isDate(reset, inSameDayAs: tomorrow)
+    {
+      return "tomorrow"
+    }
+    let sameYear = calendar.component(.year, from: reset) == calendar.component(.year, from: now)
+    return localizedDate(reset, template: sameYear ? "MMM d" : "MMM d yyyy")
+  }
+
+  private func localizedDate(_ date: Date, template: String) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = locale
+    formatter.timeZone = timeZone
+    formatter.calendar = Calendar(identifier: .gregorian)
+    formatter.setLocalizedDateFormatFromTemplate(template)
+    return formatter.string(from: date)
+  }
+
+  private func durationText(_ seconds: TimeInterval) -> String {
+    let minutes = max(1, Int(ceil(seconds / 60)))
+    let components = [(minutes / 1_440, "d"), (minutes % 1_440 / 60, "h"), (minutes % 60, "m")]
+    return components.filter { $0.0 > 0 }.map { "\($0.0)\($0.1)" }.joined(separator: " ")
   }
 
   public func refreshAvailabilityText(_ availableAt: Date, now: Date) -> String? {

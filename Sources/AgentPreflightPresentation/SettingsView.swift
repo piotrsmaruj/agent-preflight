@@ -83,7 +83,8 @@ public struct SettingsView: View {
       }
       Text(
         """
-        A reserve is the percentage a task of that size must leave untouched. \
+        A reserve is the minimum quota required before starting a task of that size. \
+        It does not predict the quota the task will use. \
         Providers whose margins differ by less than the tolerance are reported as a tie.
         """
       )

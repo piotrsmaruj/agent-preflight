@@ -43,7 +43,8 @@ struct AppDependencies {
       configuration: configuration
     )
     let appViewModel = AppViewModel(
-      refreshUseCase: useCase, clock: clock, configuration: configuration)
+      refreshUseCase: useCase, clock: clock, configuration: configuration,
+      taskSizeSelectionStore: settings)
     return Self(
       appViewModel: appViewModel,
       settingsViewModel: SettingsViewModel(

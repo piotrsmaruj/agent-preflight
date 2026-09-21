@@ -11,10 +11,20 @@ public struct RecommendationCardView: View {
       Image(systemName: symbol).foregroundStyle(tint)
       VStack(alignment: .leading, spacing: 3) {
         Text(model.title).font(.subheadline.weight(.semibold))
-        Text(model.detail)
+        Text(model.summary)
           .font(.caption)
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
+        DisclosureGroup("Why?") {
+          Text(model.detail)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 4)
+        }
+        .font(.caption)
+        .accessibilityLabel("Why this assessment?")
       }
       Spacer(minLength: 0)
     }
@@ -26,6 +36,7 @@ public struct RecommendationCardView: View {
     switch model.tone {
     case .positive: "checkmark.circle.fill"
     case .neutral: "equal.circle.fill"
+    case .informational: "info.circle.fill"
     case .warning: "exclamationmark.triangle.fill"
     case .unavailable: "questionmark.circle.fill"
     }
@@ -34,7 +45,7 @@ public struct RecommendationCardView: View {
   private var tint: Color {
     switch model.tone {
     case .positive: .green
-    case .neutral: .blue
+    case .neutral, .informational: .blue
     case .warning: .orange
     case .unavailable: .secondary
     }

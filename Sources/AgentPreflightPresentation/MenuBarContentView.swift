@@ -1,7 +1,7 @@
 import AgentPreflightDomain
 import SwiftUI
 
-/// The popover: limits first, then the task size, then the recommendation derived from them.
+/// The decision comes first; quota details remain available in the same scrollable panel.
 public struct MenuBarContentView: View {
   private static let clockTickSeconds = 1
 
@@ -10,25 +10,14 @@ public struct MenuBarContentView: View {
   public init(model: AppViewModel) { self.model = model }
 
   public var body: some View {
-    VStack(spacing: 12) {
-      header
-      ForEach(model.providerCards) { card in
-        ProviderCardView(model: card) {
-          Task { await model.refresh(provider: card.provider) }
-        }
+    VStack(spacing: 0) {
+      ScrollView {
+        panelContent.padding(14)
       }
-      Picker("Task size", selection: $model.selectedTaskSize) {
-        Text("S").tag(TaskSize.small)
-        Text("M").tag(TaskSize.medium)
-        Text("L").tag(TaskSize.large)
-      }
-      .pickerStyle(.segmented)
-      .accessibilityLabel("Planned task size")
-      RecommendationCardView(model: model.recommendation)
-      footer
+      Divider()
+      footer.padding(.horizontal, 14).padding(.vertical, 10)
     }
-    .padding(14)
-    .frame(width: 360)
+    .frame(width: 400, height: 660)
     .onPanelVisibilityChange { isVisible in
       Task { await model.panelVisibilityChanged(isVisible: isVisible) }
     }
@@ -37,6 +26,36 @@ public struct MenuBarContentView: View {
       await tickClockUntilCancelled()
     }
   }
+
+  private var panelContent: some View {
+    VStack(spacing: 12) {
+      header
+      taskSizePicker
+      RecommendationCardView(model: model.recommendation)
+      ForEach(model.providerCards) { card in
+        ProviderCardView(model: card) {
+          Task { await model.refresh(provider: card.provider) }
+        }
+      }
+    }
+  }
+
+  private var taskSizePicker: some View {
+    VStack(alignment: .leading, spacing: 5) {
+      Picker("Task size", selection: $model.selectedTaskSize) {
+        ForEach(TaskSize.allCases, id: \.self) { size in
+          Text("\(formatter.taskSizeLabel(size)) · \(formatter.taskSizeTitle(size))").tag(size)
+        }
+      }
+      .pickerStyle(.segmented)
+      .accessibilityLabel("Planned task size")
+      Text("\(formatter.taskSizeExample(model.selectedTaskSize)) · examples are approximate")
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+  }
+
+  private let formatter = PresentationFormatter()
 
   private var header: some View {
     HStack {

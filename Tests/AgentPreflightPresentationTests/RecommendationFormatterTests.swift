@@ -8,6 +8,30 @@ import Testing
 struct RecommendationFormatterTests {
   private let now = Date(timeIntervalSince1970: 1_788_505_200)
 
+  @Test("the concise summary explains the choice without quota arithmetic")
+  func summaryExplainsChoiceWithoutArithmetic() throws {
+    let model = render(try recommendation(codex: (35, 10), claude: (34.99, 90)))
+    #expect(model.summary.contains("Only Codex"))
+    #expect(model.summary.contains("M thresholds"))
+    #expect(!model.summary.contains("%"))
+    #expect(model.detail.contains("34.99%"))
+  }
+
+  @Test("a single-provider shortfall is a warning with comparison limits visible")
+  func singleProviderShortfallIsNotAPositiveRecommendation() throws {
+    let value = RecommendationEngine().recommend(
+      taskSize: .medium,
+      snapshots: [.claudeCode: try snapshot(.claudeCode, remaining: (34.99, 100))],
+      staleProviders: [], now: now
+    )
+    let model = render(value)
+    #expect(model.title == "Claude Code is below M thresholds")
+    #expect(model.tone == .warning)
+    #expect(model.summary.contains("Comparison unavailable"))
+    #expect(model.summary.contains("Codex"))
+    #expect(model.detail.contains("34.99% left / 35% required"))
+  }
+
   @Test("the explanation follows the limiting ratio rather than the lowest raw percentage")
   func explanationUsesLimitingRatio() throws {
     let value = try recommendation(codex: (80, 12), claude: (70, 20))

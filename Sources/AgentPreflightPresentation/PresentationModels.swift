@@ -5,6 +5,9 @@ import AgentPreflightDomain
 /// `percentageValue` and `percentageText` carry whichever half of the window the selected display
 /// mode shows, so the bar and the number always describe the same quantity. `stateText` stays
 /// anchored to the quota that is left, which is what the reader has to act on either way.
+///
+/// `paceMarkerValue` sits on the same 0–100 scale as `percentageValue` and marks where the bar
+/// would end if the quota were used at an even pace; `paceText` says the same in words.
 public struct QuotaRowModel: Identifiable, Equatable, Sendable {
   public var id: QuotaWindowKind { kind }
   public let kind: QuotaWindowKind
@@ -15,6 +18,8 @@ public struct QuotaRowModel: Identifiable, Equatable, Sendable {
   public let stateText: String
   public let accessibilityLabel: String
   public let isLimiting: Bool
+  public let paceMarkerValue: Double?
+  public let paceText: String?
 
   public init(
     kind: QuotaWindowKind,
@@ -24,7 +29,9 @@ public struct QuotaRowModel: Identifiable, Equatable, Sendable {
     resetText: String,
     stateText: String,
     accessibilityLabel: String,
-    isLimiting: Bool = false
+    isLimiting: Bool = false,
+    paceMarkerValue: Double? = nil,
+    paceText: String? = nil
   ) {
     self.kind = kind
     self.title = title
@@ -34,6 +41,8 @@ public struct QuotaRowModel: Identifiable, Equatable, Sendable {
     self.stateText = stateText
     self.accessibilityLabel = accessibilityLabel
     self.isLimiting = isLimiting
+    self.paceMarkerValue = paceMarkerValue
+    self.paceText = paceText
   }
 }
 

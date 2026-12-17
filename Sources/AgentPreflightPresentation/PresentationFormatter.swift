@@ -9,6 +9,7 @@ import Foundation
 /// that has already passed makes the remaining quota unknowable, because the provider has
 /// not yet confirmed the new window.
 public struct PresentationFormatter: Sendable {
+  private static let secondsPerDay: TimeInterval = 86_400
   private let locale: Locale
   private let timeZone: TimeZone
 
@@ -75,6 +76,7 @@ public struct PresentationFormatter: Sendable {
     )
     let reset = resetText(window.resetsAt, now: now)
     let state = stateText(percent: remainingPercent, reset: window.resetsAt, now: now)
+    let pace = pace(window, now: now, displayMode: displayMode)
     return QuotaRowModel(
       kind: window.kind,
       title: windowTitle,
@@ -84,9 +86,44 @@ public struct PresentationFormatter: Sendable {
       stateText: state,
       accessibilityLabel:
         "\(providerTitle(provider)), \(windowTitle), \(percentageText), \(reset), \(state)"
+        + (pace.map { ", \($0.text)" } ?? "")
         + (isLimiting ? ", Limiting window for the selected task size" : ""),
-      isLimiting: isLimiting
+      isLimiting: isLimiting,
+      paceMarkerValue: pace?.markerValue,
+      paceText: pace?.text
     )
+  }
+
+  /// Where the bar would end had the quota been used at an even pace since the window started,
+  /// on the scale of the selected display mode, and the same position in words. Nil when the
+  /// window cannot be placed in time.
+  private func pace(
+    _ window: QuotaWindow, now: Date, displayMode: QuotaDisplayMode
+  ) -> (markerValue: Double, text: String)? {
+    guard let fraction = window.elapsedFraction(at: now),
+      let elapsed = window.elapsedTime(at: now),
+      let duration = window.duration
+    else { return nil }
+    let evenPaceUsed = fraction * 100
+    let evenPaceUsedPercent = Int(evenPaceUsed.rounded())
+    let evenPaceText =
+      displayMode == .remaining
+      ? "\(100 - evenPaceUsedPercent)% remaining" : "\(evenPaceUsedPercent)% used"
+    return (
+      percentageValue(100 - evenPaceUsed, mode: displayMode),
+      "Now: \(elapsedText(elapsed, of: duration)) · Even pace: \(evenPaceText)"
+    )
+  }
+
+  /// A window lasting days counts the current day, as in "day 3 of 7"; a shorter one counts the
+  /// whole minutes that have passed.
+  private func elapsedText(_ elapsed: TimeInterval, of duration: TimeInterval) -> String {
+    guard duration >= Self.secondsPerDay else {
+      return "\(compactDuration(minutes: Int(elapsed / 60))) of \(durationText(duration))"
+    }
+    let totalDays = Int((duration / Self.secondsPerDay).rounded())
+    let currentDay = min(totalDays, Int(elapsed / Self.secondsPerDay) + 1)
+    return "day \(currentDay) of \(totalDays)"
   }
 
   public func resetText(_ reset: Date?, now: Date) -> String {
@@ -119,10 +156,15 @@ public struct PresentationFormatter: Sendable {
     return formatter.string(from: date)
   }
 
+  /// Rounds up to whole minutes, so a countdown never reads as already over.
   private func durationText(_ seconds: TimeInterval) -> String {
-    let minutes = max(1, Int(ceil(seconds / 60)))
+    compactDuration(minutes: max(1, Int(ceil(seconds / 60))))
+  }
+
+  private func compactDuration(minutes: Int) -> String {
     let components = [(minutes / 1_440, "d"), (minutes % 1_440 / 60, "h"), (minutes % 60, "m")]
-    return components.filter { $0.0 > 0 }.map { "\($0.0)\($0.1)" }.joined(separator: " ")
+    let text = components.filter { $0.0 > 0 }.map { "\($0.0)\($0.1)" }.joined(separator: " ")
+    return text.isEmpty ? "0m" : text
   }
 
   public func refreshAvailabilityText(_ availableAt: Date, now: Date) -> String? {

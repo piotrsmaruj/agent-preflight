@@ -12,6 +12,7 @@ Choose the safer subscription-backed coding agent before starting a task.
 - Shows each usable provider's largest eligible task size and highlights the limiting quota window.
 - Keeps a threshold assessment available when only one provider has usable data, with an explicit notice that comparison is unavailable.
 - Shows reset dates in your local time zone together with a countdown in days, hours, and minutes.
+- Marks on each quota bar where an even pace would have put it by now; hovering the bar names the position, such as `Now: day 3 of 7 · Even pace: 42% used`.
 - Refreshes provider cards independently, with a refresh action and cooldown countdown on each card.
 - Follows the macOS theme, or stays light or dark whatever macOS does.
 - Runs locally with no backend, analytics, account, or background polling.

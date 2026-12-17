@@ -561,3 +561,16 @@ private struct ProcessLauncherStub: JSONLineProcessLaunching {
     return session
   }
 }
+
+extension CodexProviderTests {
+  @Test("parser keeps the window length the app-server reports")
+  func parserKeepsTheWindowLengthTheAppServerReports() throws {
+    let snapshot = try CodexRateLimitsParser().parse(
+      fixture("codex-primary-secondary"),
+      fetchedAt: Date(timeIntervalSince1970: 1_788_505_200)
+    )
+
+    #expect(snapshot.windows[.short]?.duration == 18_000)
+    #expect(snapshot.windows[.weekly]?.duration == 604_800)
+  }
+}

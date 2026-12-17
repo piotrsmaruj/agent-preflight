@@ -75,8 +75,12 @@ private struct QuotaRowView: View {
           .monospacedDigit()
       }
       if let percentageValue = model.percentageValue {
-        ProgressView(value: percentageValue, total: 100)
-          .tint(tint)
+        QuotaBarView(
+          value: percentageValue,
+          paceMarkerValue: model.paceMarkerValue,
+          paceText: model.paceText,
+          tint: tint
+        )
       }
       Text(model.resetText)
         .font(.caption2)
@@ -97,5 +101,45 @@ private struct QuotaRowView: View {
     case "Low": .orange
     default: .red
     }
+  }
+}
+
+/// The quota bar with, when the window's length is known, a tick where the bar would end had the
+/// quota been used at an even pace. Hovering the bar names that position.
+private struct QuotaBarView: View {
+  private static let markerWidth: CGFloat = 2
+  private static let markerOverhang: CGFloat = 4
+
+  let value: Double
+  let paceMarkerValue: Double?
+  let paceText: String?
+  let tint: Color
+
+  var body: some View {
+    ProgressView(value: value, total: 100)
+      .tint(tint)
+      .overlay(alignment: .leading) {
+        if let paceMarkerValue {
+          GeometryReader { proxy in
+            Capsule()
+              .fill(.primary)
+              .frame(
+                width: Self.markerWidth,
+                height: proxy.size.height + Self.markerOverhang
+              )
+              .offset(
+                x: markerOffset(paceMarkerValue, width: proxy.size.width),
+                y: -Self.markerOverhang / 2
+              )
+          }
+        }
+      }
+      .help(paceText ?? "")
+  }
+
+  /// Centres the tick on its position while keeping it inside the bar at either end.
+  private func markerOffset(_ markerValue: Double, width: CGFloat) -> CGFloat {
+    let centre = width * markerValue / 100 - Self.markerWidth / 2
+    return min(max(0, centre), width - Self.markerWidth)
   }
 }

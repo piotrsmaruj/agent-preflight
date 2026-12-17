@@ -767,3 +767,17 @@ extension ClaudeProviderTests {
     }
   }
 }
+
+extension ClaudeProviderTests {
+  @Test("parser gives each window the length its usage key stands for")
+  func parserGivesEachWindowTheLengthItsUsageKeyStandsFor() throws {
+    let snapshot = try ClaudeUsageParser().parse(
+      fixture("claude-limits"),
+      fetchedAt: Date(timeIntervalSince1970: 1_788_505_200)
+    )
+
+    #expect(snapshot.windows[.short]?.duration == 18_000)
+    #expect(snapshot.windows[.weekly]?.duration == 604_800)
+    #expect(snapshot.windows[.modelWeekly]?.duration == 604_800)
+  }
+}

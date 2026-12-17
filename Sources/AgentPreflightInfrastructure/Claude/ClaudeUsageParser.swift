@@ -7,6 +7,10 @@ public struct ClaudeUsageParser: Sendable {
   private static let modelScopedWeeklyKind = "weekly_scoped"
   /// Stands in when the payload scopes a week to a model it does not name.
   private static let unnamedScopeLabel = "Model"
+  /// How long each window lasts. The payload names a window by its length (`five_hour`,
+  /// `seven_day`, a weekly limit) instead of reporting it, so the length comes from that name.
+  private static let fiveHourDuration: TimeInterval = 5 * 3_600
+  private static let sevenDayDuration: TimeInterval = 7 * 86_400
 
   public init() {}
 
@@ -14,8 +18,8 @@ public struct ClaudeUsageParser: Sendable {
     do {
       let response = try JSONDecoder().decode(Response.self, from: data)
       let windows = try [
-        map(response.fiveHour, to: .short),
-        map(response.sevenDay, to: .weekly),
+        map(response.fiveHour, to: .short, duration: Self.fiveHourDuration),
+        map(response.sevenDay, to: .weekly, duration: Self.sevenDayDuration),
         modelWeeklyWindow(from: response.limits ?? []),
       ].compactMap { $0 }
       guard !windows.isEmpty else { throw ProviderFailure.unsupportedPayload }
@@ -27,7 +31,9 @@ public struct ClaudeUsageParser: Sendable {
     }
   }
 
-  private func map(_ source: Window?, to kind: QuotaWindowKind) throws -> QuotaWindow? {
+  private func map(
+    _ source: Window?, to kind: QuotaWindowKind, duration: TimeInterval
+  ) throws -> QuotaWindow? {
     guard let source else { return nil }
     if source.utilization == nil, source.resetsAt == nil { return nil }
     guard let utilization = source.utilization else {
@@ -37,7 +43,8 @@ public struct ClaudeUsageParser: Sendable {
     return QuotaWindow(
       kind: kind,
       remaining: try RemainingPercentage.fromUsed(utilization),
-      resetsAt: reset
+      resetsAt: reset,
+      duration: duration
     )
   }
 
@@ -54,7 +61,8 @@ public struct ClaudeUsageParser: Sendable {
       kind: .modelWeekly,
       remaining: try RemainingPercentage.fromUsed(percent),
       resetsAt: try parseOptionalDate(tightest.resetsAt),
-      scopeLabel: tightest.scope?.model?.displayName ?? Self.unnamedScopeLabel
+      scopeLabel: tightest.scope?.model?.displayName ?? Self.unnamedScopeLabel,
+      duration: Self.sevenDayDuration
     )
   }
 

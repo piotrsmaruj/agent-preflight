@@ -5,6 +5,7 @@ import Foundation
 public struct CodexRateLimitsParser: Sendable {
   public static let weeklyDurationMinutes = 10_080
   public static let codexLimitID = "codex"
+  private static let secondsPerMinute: TimeInterval = 60
 
   public init() {}
 
@@ -40,7 +41,8 @@ public struct CodexRateLimitsParser: Sendable {
     return QuotaWindow(
       kind: durationMinutes >= Self.weeklyDurationMinutes ? .weekly : .short,
       remaining: try RemainingPercentage.fromUsed(window.usedPercent),
-      resetsAt: try resetDate(from: window.resetsAt)
+      resetsAt: try resetDate(from: window.resetsAt),
+      duration: TimeInterval(durationMinutes) * Self.secondsPerMinute
     )
   }
 

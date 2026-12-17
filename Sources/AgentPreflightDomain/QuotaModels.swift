@@ -60,17 +60,39 @@ public struct QuotaWindow: Codable, Equatable, Sendable {
   /// Names what the window is scoped to, such as the model of a model-scoped week; nil when the
   /// window covers everything the provider meters.
   public let scopeLabel: String?
+  /// How long the window lasts from start to reset; nil when the provider's payload does not say.
+  public let duration: TimeInterval?
 
   public init(
     kind: QuotaWindowKind,
     remaining: RemainingPercentage,
     resetsAt: Date?,
-    scopeLabel: String? = nil
+    scopeLabel: String? = nil,
+    duration: TimeInterval? = nil
   ) {
     self.kind = kind
     self.remaining = remaining
     self.resetsAt = resetsAt
     self.scopeLabel = scopeLabel
+    self.duration = duration
+  }
+
+  /// The share of the window, from 0 to 1, that has passed at `date`: where the quota would stand
+  /// if it were used at an even pace until the reset.
+  ///
+  /// Nil when the window cannot be placed in time — its length or reset is unknown, or the reset
+  /// has already passed and the provider has not confirmed the new window. A reset further away
+  /// than the window lasts counts as the window's start.
+  public func elapsedFraction(at date: Date) -> Double? {
+    guard let elapsed = elapsedTime(at: date), let duration else { return nil }
+    return elapsed / duration
+  }
+
+  /// The time since the window started at `date`, under the same conditions as
+  /// `elapsedFraction(at:)`.
+  public func elapsedTime(at date: Date) -> TimeInterval? {
+    guard let resetsAt, let duration, duration > 0, resetsAt > date else { return nil }
+    return max(0, duration - resetsAt.timeIntervalSince(date))
   }
 }
 
